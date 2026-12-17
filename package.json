@@ -1,0 +1,15 @@
+{
+  "name": "envdiff",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lightweight MERN-stack environment variable & configuration manager",
+  "scripts": {
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "seed": "npm --prefix server run seed",
+    "test": "npm --prefix server test",
+    "lint": "npm --prefix server run lint",
+    "format": "npx prettier --write \"server/src/**/*.js\" \"server/tests/**/*.js\" \"client/src/**/*.{js,jsx,css}\"",
+    "build:client": "npm --prefix client run build"
+  }
+}
