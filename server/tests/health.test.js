@@ -28,13 +28,4 @@ describe('Health & Fallback Routes', () => {
       },
     });
   });
-
-  it('GET /api/projects/:projectId/diff returns 501 Not Implemented stub', async () => {
-    const fakeId = '507f1f77bcf86cd799439011';
-    const res = await request(app).get(`/api/projects/${fakeId}/diff?from=staging&to=prod`);
-
-    expect(res.status).toBe(501);
-    expect(res.body.success).toBe(false);
-    expect(res.body.error.code).toBe('TODO_DIFF_ENGINE');
-  });
 });

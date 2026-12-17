@@ -43,9 +43,6 @@ export function AppLayout() {
           >
             <GitCompare className="h-4 w-4" />
             Compare Environments
-            <span className="ml-auto text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25">
-              Soon
-            </span>
           </NavLink>
         </nav>
 

@@ -8,7 +8,13 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   MONGODB_URI: z.string().min(1).default('mongodb://127.0.0.1:27017/envdiff'),
   CLIENT_URL: z.string().min(1).default('http://localhost:5173'),
-  ENCRYPTION_KEY: z.string().optional().default(''),
+  ENCRYPTION_KEY: z
+    .string()
+    .optional()
+    .default('')
+    .refine((val) => val === '' || /^[0-9a-fA-F]{64}$/.test(val), {
+      message: 'ENCRYPTION_KEY must be a 64-character hex string (32 bytes)',
+    }),
 });
 
 const parsed = envSchema.safeParse(process.env);

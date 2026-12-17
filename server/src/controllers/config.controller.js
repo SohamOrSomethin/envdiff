@@ -18,13 +18,11 @@ export const createConfigSnapshot = asyncHandler(async (req, res) => {
 });
 
 export const getConfigHistory = asyncHandler(async (req, res) => {
-  // TODO(code0): Wire response formatting once configService.getConfigHistory is implemented.
   const history = await configService.getConfigHistory(req.params.projectId, req.params.env);
   res.json({ success: true, data: history });
 });
 
 export const rollbackConfig = asyncHandler(async (req, res) => {
-  // TODO(code0): Wire response formatting once configService.rollbackConfig is implemented.
   const snapshot = await configService.rollbackConfig(
     req.params.projectId,
     req.params.env,
@@ -34,17 +32,23 @@ export const rollbackConfig = asyncHandler(async (req, res) => {
 });
 
 export const exportEnvFile = asyncHandler(async (req, res) => {
-  // TODO(code0): Return text/plain .env download headers once configService.exportEnvFile is implemented.
-  const envText = await configService.exportEnvFile(req.params.projectId, req.params.env);
-  res.type('text/plain').send(envText);
+  const reveal = req.query.reveal !== 'false';
+  const { filename, content } = await configService.exportEnvFile(
+    req.params.projectId,
+    req.params.env,
+    { reveal }
+  );
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.send(content);
 });
 
 export const compareEnvironments = asyncHandler(async (req, res) => {
-  // TODO(code0): Wire response once configService.compareEnvironments is implemented.
   const diff = await configService.compareEnvironments(
     req.params.projectId,
     req.query.from,
-    req.query.to
+    req.query.to,
+    { reveal: Boolean(req.query.reveal) }
   );
   res.json({ success: true, data: diff });
 });

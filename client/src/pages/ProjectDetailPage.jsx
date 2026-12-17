@@ -1,8 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Download, GitCompare, History, Plus, Save, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Download,
+  GitCompare,
+  History,
+  Plus,
+  RotateCcw,
+  Save,
+  Trash2,
+} from 'lucide-react';
 import { fetchProject } from '../api/projects.js';
-import { fetchLatestConfigs, saveConfigSnapshot } from '../api/configs.js';
+import {
+  exportEnvFile,
+  fetchConfigHistory,
+  fetchLatestConfigs,
+  rollbackConfig,
+  saveConfigSnapshot,
+} from '../api/configs.js';
 import { normalizeApiError } from '../api/client.js';
 import { LoadingState } from '../components/common/LoadingState.jsx';
 import { ErrorBanner } from '../components/common/ErrorBanner.jsx';
@@ -20,6 +35,14 @@ export function ProjectDetailPage() {
   const [activeEnv, setActiveEnv] = useState('dev');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  // History & Export state
+  const [showHistory, setShowHistory] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState(null);
+  const [rollingBackVersion, setRollingBackVersion] = useState(null);
+  const [exporting, setExporting] = useState(false);
 
   // Snapshot editor state
   const [editorVars, setEditorVars] = useState([EMPTY_VAR()]);
@@ -45,9 +68,28 @@ export function ProjectDetailPage() {
     }
   }, [projectId]);
 
+  const loadHistory = useCallback(async () => {
+    setLoadingHistory(true);
+    setHistoryError(null);
+    try {
+      const list = await fetchConfigHistory(projectId, activeEnv);
+      setHistory(list);
+    } catch (err) {
+      setHistoryError(normalizeApiError(err));
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, [projectId, activeEnv]);
+
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (showHistory) {
+      loadHistory();
+    }
+  }, [showHistory, loadHistory]);
 
   // Pre-populate editor when switching tabs or loading a snapshot
   useEffect(() => {
@@ -99,6 +141,17 @@ export function ProjectDetailPage() {
           note: row.note.trim(),
         }));
 
+      // Client-side duplicate key guard
+      const seenKeys = new Set();
+      for (const item of cleaned) {
+        if (seenKeys.has(item.key)) {
+          setSaveError({ message: `Duplicate variable key: ${item.key}`, details: [] });
+          setSaving(false);
+          return;
+        }
+        seenKeys.add(item.key);
+      }
+
       const saved = await saveConfigSnapshot(projectId, activeEnv, {
         variables: cleaned,
         changeSummary: changeSummary.trim(),
@@ -107,10 +160,57 @@ export function ProjectDetailPage() {
       setConfigs((prev) => ({ ...prev, [activeEnv]: saved }));
       setSaveSuccess(`Saved ${activeEnv} snapshot v${saved.version}`);
       setChangeSummary('');
+      if (showHistory) {
+        loadHistory();
+      }
     } catch (err) {
       setSaveError(normalizeApiError(err));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleRollback(targetVersion) {
+    if (
+      !window.confirm(
+        `Roll back ${activeEnv} to v${targetVersion}? This will create a new immutable snapshot.`
+      )
+    ) {
+      return;
+    }
+
+    setRollingBackVersion(targetVersion);
+    setHistoryError(null);
+    try {
+      const created = await rollbackConfig(projectId, activeEnv, targetVersion);
+      setConfigs((prev) => ({ ...prev, [activeEnv]: created }));
+      setSaveSuccess(`Rolled back ${activeEnv} to v${targetVersion} (created v${created.version})`);
+      await loadHistory();
+    } catch (err) {
+      setHistoryError(normalizeApiError(err));
+    } finally {
+      setRollingBackVersion(null);
+    }
+  }
+
+  async function handleExport() {
+    setExporting(true);
+    setSaveError(null);
+    try {
+      const { filename, content } = await exportEnvFile(projectId, activeEnv);
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setSaveError(normalizeApiError(err));
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -143,30 +243,31 @@ export function ProjectDetailPage() {
           )}
         </div>
 
-        {/* Planned TODO(code0) action buttons */}
+        {/* Action buttons */}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled
-            title="TODO(code0): Version history endpoint returns 501"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-800 bg-slate-900/60 text-slate-500 cursor-not-allowed"
+            onClick={() => setShowHistory((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+              showHistory
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                : 'border-slate-700 bg-slate-800/70 text-slate-200 hover:bg-slate-800'
+            }`}
           >
             <History className="h-3.5 w-3.5" />
             History
-            <span className="text-[10px] px-1 rounded bg-amber-500/10 text-amber-400">Soon</span>
           </button>
           <button
             type="button"
-            disabled
-            title="TODO(code0): .env export endpoint returns 501"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-800 bg-slate-900/60 text-slate-500 cursor-not-allowed"
+            disabled={!activeSnapshot || exporting}
+            onClick={handleExport}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-800/70 text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             <Download className="h-3.5 w-3.5" />
-            Export .env
-            <span className="text-[10px] px-1 rounded bg-amber-500/10 text-amber-400">Soon</span>
+            {exporting ? 'Exporting...' : 'Export .env'}
           </button>
           <Link
-            to="/diff"
+            to={`/diff?projectId=${projectId}`}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-800/70 text-slate-200 hover:bg-slate-800 transition-colors"
           >
             <GitCompare className="h-3.5 w-3.5 text-emerald-400" />
@@ -200,6 +301,78 @@ export function ProjectDetailPage() {
         })}
       </div>
 
+      {/* Version History Drawer */}
+      {showHistory && (
+        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-200">
+              <span className="uppercase text-emerald-400">{activeEnv}</span> Version History
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShowHistory(false)}
+              className="text-xs text-slate-400 hover:text-slate-200"
+            >
+              Close
+            </button>
+          </div>
+
+          <ErrorBanner error={historyError} onRetry={loadHistory} />
+
+          {loadingHistory ? (
+            <LoadingState message={`Loading ${activeEnv} history...`} />
+          ) : history.length === 0 ? (
+            <p className="text-xs text-slate-400">No snapshots saved for {activeEnv} yet.</p>
+          ) : (
+            <div className="divide-y divide-slate-800/80 rounded-lg border border-slate-800 bg-slate-950/60">
+              {history.map((item) => {
+                const isLatest = activeSnapshot?.version === item.version;
+                return (
+                  <div
+                    key={item._id}
+                    className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-emerald-300">
+                          v{item.version}
+                        </span>
+                        {isLatest && (
+                          <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                            Latest
+                          </span>
+                        )}
+                        <span className="text-xs text-slate-300">
+                          {item.changeSummary || 'No summary'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {item.variableCount} variables ({item.secretCount} secrets) ·{' '}
+                        {new Date(item.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+
+                    {!isLatest && (
+                      <button
+                        type="button"
+                        disabled={rollingBackVersion === item.version}
+                        onClick={() => handleRollback(item.version)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 disabled:opacity-50 self-start sm:self-auto"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
+                        {rollingBackVersion === item.version
+                          ? 'Rolling back...'
+                          : `Rollback to v${item.version}`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Latest Snapshot View */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
@@ -208,8 +381,7 @@ export function ProjectDetailPage() {
           </h2>
           {activeSnapshot && (
             <span className="text-xs text-slate-400">
-              v{activeSnapshot.version} ·{' '}
-              {activeSnapshot.changeSummary || 'No summary'} ·{' '}
+              v{activeSnapshot.version} · {activeSnapshot.changeSummary || 'No summary'} ·{' '}
               {new Date(activeSnapshot.createdAt).toLocaleString()}
             </span>
           )}
@@ -233,10 +405,8 @@ export function ProjectDetailPage() {
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
             Snapshots are immutable. Saving creates version{' '}
-            <code className="text-slate-300">
-              v{(activeSnapshot?.version || 0) + 1}
-            </code>
-            . Re-enter secret values when updating secret keys.
+            <code className="text-slate-300">v{(activeSnapshot?.version || 0) + 1}</code>.
+            Re-enter secret values when updating secret keys.
           </p>
         </div>
 

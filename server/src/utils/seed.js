@@ -1,6 +1,7 @@
 import { connectDB, disconnectDB } from '../config/db.js';
 import { Project } from '../models/Project.js';
 import { EnvConfig } from '../models/EnvConfig.js';
+import { encryptSecret } from './crypto.js';
 
 const SEED_PROJECT = {
   name: 'payments-api',
@@ -94,11 +95,15 @@ async function seed() {
     const project = await Project.create(SEED_PROJECT);
 
     for (const [environment, snapshot] of Object.entries(SEED_SNAPSHOTS)) {
+      const preparedVars = snapshot.variables.map((v) => ({
+        ...v,
+        value: v.isSecret ? encryptSecret(v.value) : v.value,
+      }));
       await EnvConfig.create({
         projectId: project._id,
         environment,
         version: 1,
-        variables: snapshot.variables,
+        variables: preparedVars,
         changeSummary: snapshot.changeSummary,
       });
     }

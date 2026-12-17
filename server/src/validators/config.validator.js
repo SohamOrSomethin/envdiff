@@ -16,7 +16,7 @@ export const variableSchema = z.object({
     .string()
     .trim()
     .regex(/^[A-Z_][A-Z0-9_]*$/, 'Key must be uppercase SNAKE_CASE (e.g. DATABASE_URL)'),
-  value: z.string(),
+  value: z.string().default(''),
   isSecret: z.boolean().optional().default(false),
   note: z.string().trim().max(200, 'Note cannot exceed 200 characters').optional().default(''),
 });
@@ -46,10 +46,19 @@ export const getConfigsQuerySchema = z.object({
     .transform((val) => val === 'true'),
 });
 
-export const diffQuerySchema = z.object({
-  from: environmentSchema.default('staging'),
-  to: environmentSchema.default('prod'),
-});
+export const diffQuerySchema = z
+  .object({
+    from: environmentSchema.default('staging'),
+    to: environmentSchema.default('prod'),
+    reveal: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((val) => val === 'true'),
+  })
+  .refine((data) => data.from !== data.to, {
+    message: 'Source and target environments must be different',
+    path: ['to'],
+  });
 
 export const rollbackBodySchema = z.object({
   targetVersion: z.coerce.number().int().min(1, 'targetVersion must be >= 1'),
